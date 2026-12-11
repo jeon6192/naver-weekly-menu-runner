@@ -1,0 +1,39 @@
+name: 예약 유지
+
+on:
+  workflow_dispatch:
+  schedule:
+    # 한국 시각 매월 1일 09:23. 60일 비활동 자동 비활성화 전에 예약을 갱신한다.
+    - cron: '23 0 1 * *'
+
+permissions:
+  actions: write
+
+concurrency:
+  group: workflow-keepalive
+  cancel-in-progress: false
+
+jobs:
+  keepalive:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: 예약 워크플로 재활성화
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          # 커밋 없이 enable API로 비활동 타이머를 갱신한다. 사람이 끈 워크플로(disabled_manually)는 발송 중단 수단이므로 건드리지 않는다.
+          for workflow in operate.yml keepalive.yml; do
+            state=$(gh api "repos/$REPO/actions/workflows/$workflow" --jq '.state')
+            case "$state" in
+              active|disabled_inactivity)
+                gh api --method PUT "repos/$REPO/actions/workflows/$workflow/enable" --silent
+                echo "$workflow: $state -> enabled"
+                ;;
+              *)
+                echo "$workflow: $state -> skipped"
+                ;;
+            esac
+          done

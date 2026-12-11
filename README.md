@@ -47,6 +47,8 @@
 
 `ENABLE_DELIVERY=false`와 workflow 비활성화로 중단한다. 이미 제출한 메일은 취소할 수 없다. 기존 기록을 삭제하거나 라벨·새 DB로 바꿔 재발송하지 않는다. Supabase 상태 표는 비공개로 백업하고 복구 시 전체 시도를 대조하기 전 발송을 켜지 않는다. 무료 프로젝트 휴면과 인증 만료도 기록을 초기화하는 방식으로 복구하지 않는다.
 
+공개 저장소는 60일간 저장소 활동이 없으면 예약 워크플로가 자동 비활성화(`disabled_inactivity`)된다. 이를 막으려고 `예약 유지` 워크플로가 한국 시각 매월 1일 09:23(수동 실행도 가능)에 커밋 없이 GitHub API로 `operate.yml`과 자기 자신을 다시 활성화해 타이머를 갱신한다. 권한은 `actions: write`만 쓴다. 사람이 끈 상태(`disabled_manually`)는 발송 중단 수단이므로 건드리지 않아, 위 방법으로 중단한 예약이 저절로 다시 켜지지 않는다. 이미 자동 비활성화됐으면 Actions에서 해당 워크플로를 Enable하거나 `예약 유지`를 수동 실행한다.
+
 공개에는 이 디렉터리의 실행 설정·운영 안내·공통 AI 지침과 진입 파일만 복사한다. 프리뷰·EML·원문·SQL·기록 DB·비공개 소스·과거 Git 이력을 artifact나 로그에 올리지 않는다. 필요한 변경에만 수동 검증을 실행하며 운영마다 전체 테스트를 반복하지 않는다.
 
 [GitHub 실행 서버](https://docs.github.com/en/actions/reference/runners/github-hosted-runners) · [예약 이벤트](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule) · [Gemini 무료 요금](https://ai.google.dev/gemini-api/docs/pricing)
