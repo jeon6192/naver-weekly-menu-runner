@@ -4,7 +4,7 @@
 
 ## 현재 운영
 
-- 본체는 비공개 `jeon6192/naver-blog-bot`의 `7c814911986205cfe7669b4c64cf4d9127282462`를 사용한다.
+- 본체는 비공개 `jeon6192/naver-blog-bot`의 `02be31794365e32ec4e8f9ff24d1f57181725148`를 사용한다.
 - 실제 블로그 `cbob0803`의 주간 글만 처리하며 메뉴별 가상 1회분 영양을 Free Gemini로 추정한다.
 - 기존 운영 수신자 4명의 주소는 비공개 본체의 `weekly_menu/recipients.txt`에 보관한다. 매번 최신 목록만 읽으며 공개 로그에는 개수만 표시한다.
 - 한국 시각 매일 16:17과 월요일 11:17에 확인하고, 같은 주 운영 메일은 1회만 보낸다.
@@ -41,7 +41,7 @@
 
 두 저장소의 기본 브랜치는 `main`이다. GitHub Actions → 주간 식단 처리 → Run workflow의 기본 실행은 발송하지 않는다. 운영 발송을 체크하면 지정된 운영 목록에 전달한다. 완료된 디자인 실험 옵션은 제거했고 이전 모든 발송 기록은 보존한다.
 
-`prepared`는 준비만 완료, `smtp_accepted`는 SMTP 수락, `already_attempted`는 같은 주의 시도 기록으로 발송 차단, `waiting_for_menu`는 검증된 현주/차주 식단이 아직 없는 상태다. 실제 받은메일 도착은 수신자가 확인한다. `failed_before_data`, `smtp_rejected`, `uncertain`은 기록을 보존하고 자동 재시도하지 않는다. 일부 수신자 거절도 같은 운영 건을 자동 재발송하지 않는다.
+`prepared`는 준비만 완료, `smtp_accepted`는 SMTP 수락, `already_attempted`는 같은 주의 시도 기록으로 발송 차단, `waiting_for_menu`는 검증된 현주/차주 식단이 아직 없는 상태다. 실제 받은메일 도착은 수신자가 확인한다. `failed_before_data`, `smtp_rejected`, `uncertain`은 기록을 보존하고 자동 재시도하지 않는다. 일부 수신자 거절도 같은 운영 건을 자동 재발송하지 않는다. `STATE` 실패는 원시 응답 없이 `state_error`(예: `NETWORK`, `HTTP_401`, `READY`)와 `state_stage`(예: `READY`, `OBSERVE`, `GET_DELIVERY`)를 함께 표시한다.
 
 ## 중단·복구
 

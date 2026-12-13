@@ -24,6 +24,12 @@ COLLECTION_ERRORS = {'VALIDATION', 'SOURCE_REQUEST', 'SOURCE_HTTP', 'SOURCE_DENI
                      'TABLE_PERIOD', 'TABLE_ROW', 'TABLE_MEAL', 'TABLE_DAY',
                      'INVALID_CANDIDATES', 'NEWER_CANDIDATE'}
 COLLECTION_STAGES = {'RSS', 'POST', 'SELECTION'}
+STATE_ERRORS = {'VALIDATION', 'URL', 'NETWORK', 'RESPONSE_SIZE', 'JSON', 'FORMAT',
+                'READY', 'DUPLICATE', 'RECORD', 'VERIFY', 'HTTP_400', 'HTTP_401',
+                'HTTP_403', 'HTTP_404', 'HTTP_406', 'HTTP_409', 'HTTP_429', 'HTTP_500',
+                'HTTP_502', 'HTTP_503', 'HTTP_504', 'HTTP_OTHER'}
+STATE_STAGES = {'INIT', 'READY', 'OBSERVE', 'GET_DELIVERY', 'GET_ANALYSIS',
+                'PUT_ANALYSIS', 'CLAIM', 'COMPLETE'}
 
 
 def main():
@@ -100,6 +106,12 @@ def main():
     for name in ('collection_error', 'collection_cause', 'collection_stage'):
         if name in summary:
             allowed = COLLECTION_STAGES if name == 'collection_stage' else COLLECTION_ERRORS
+            if not isinstance(summary[name], str) or summary[name] not in allowed:
+                raise ValueError('SUMMARY_INVALID')
+            public[name] = summary[name]
+    for name in ('state_error', 'state_stage'):
+        if name in summary:
+            allowed = STATE_STAGES if name == 'state_stage' else STATE_ERRORS
             if not isinstance(summary[name], str) or summary[name] not in allowed:
                 raise ValueError('SUMMARY_INVALID')
             public[name] = summary[name]
