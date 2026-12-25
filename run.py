@@ -8,8 +8,9 @@ import re
 import subprocess
 import sys
 
-STATUSES = {'prepared', 'already_attempted', 'smtp_accepted', 'smtp_rejected',
-            'uncertain', 'failed_before_data', 'failed', 'waiting_for_menu'}
+SUCCESS_STATUSES = {'prepared', 'smtp_accepted', 'waiting_for_menu'}
+STATUSES = SUCCESS_STATUSES | {'already_attempted', 'smtp_rejected', 'uncertain',
+                               'failed_before_data', 'failed'}
 ERROR_CODES = {'CONFIG', 'STATE', 'COLLECTION', 'NUTRITION', 'RENDER', 'RUNTIME',
                'DEPENDENCIES', 'SUMMARY'}
 PREVIOUS_STATUSES = {'attempted', 'smtp_accepted', 'smtp_rejected', 'uncertain',
@@ -31,6 +32,93 @@ STATE_ERRORS = {'VALIDATION', 'URL', 'NETWORK', 'RESPONSE_SIZE', 'JSON', 'FORMAT
 STATE_STAGES = {'INIT', 'READY', 'OBSERVE', 'GET_DELIVERY', 'GET_ANALYSIS',
                 'PUT_ANALYSIS', 'CLAIM', 'COMPLETE'}
 
+# 공개할 수 있는 필드 전부다. 여기 없는 필드는 버리고, 허용 밖의 값은 실행 실패로 처리한다.
+COUNT_FIELDS = ('menu_count', 'nutrient_count', 'recipient_count')
+FLAG_FIELDS = ('analysis_reused', 'sending_enabled', 'content_changed')
+CODE_FIELDS = {
+    'status': STATUSES,
+    'error_code': ERROR_CODES,
+    'previous_status': PREVIOUS_STATUSES,
+    'nutrition_error': NUTRITION_ERRORS,
+    'collection_error': COLLECTION_ERRORS,
+    'collection_cause': COLLECTION_ERRORS,
+    'collection_stage': COLLECTION_STAGES,
+    'state_error': STATE_ERRORS,
+    'state_stage': STATE_STAGES,
+}
+
+
+def child_environment(*secrets):
+    """본체에 넘길 환경이다. 읽기 토큰은 본체 다운로드에만 필요해서 항상 뺀다."""
+    environment = os.environ.copy()
+    for name in ('SOURCE_READ_TOKEN', 'GH_TOKEN', 'GITHUB_TOKEN', 'WEEKLY_MENU_LIVE_TEST',
+                 *secrets):
+        environment.pop(name, None)
+    environment['PYTHONUTF8'] = '1'
+    environment['PYTHONDONTWRITEBYTECODE'] = '1'
+    return environment
+
+
+def run_hidden(command, source, environment, timeout):
+    """본체 폴더에서 실행하고, 출력은 공개 로그로 흘리지 않고 돌려준다."""
+    return subprocess.run(command, cwd=source, env=environment, capture_output=True,
+                          text=True, encoding='utf-8', errors='replace', timeout=timeout)
+
+
+def verify_source(source, environment):
+    """받은 본체가 검토한 SOURCE_SHA와 같은 커밋인지 확인한다."""
+    expected = os.environ.get('SOURCE_SHA', '')
+    if re.fullmatch(r'[a-fA-F0-9]{40}', expected) is None:
+        raise ValueError('SOURCE_VERSION')
+    head = run_hidden(['git', 'rev-parse', 'HEAD'], source, environment, 30)
+    if head.returncode or head.stdout.strip().lower() != expected.lower():
+        raise ValueError('SOURCE_VERSION')
+
+
+def read_recipients(path):
+    lines = [line.strip() for line in path.read_text(encoding='utf-8-sig').splitlines()]
+    addresses = [line for line in lines if line and not line.startswith('#')]
+    if not addresses:
+        raise ValueError('RECIPIENTS_NOT_READY')
+    return ','.join(addresses)
+
+
+def read_summary(path):
+    if not path.is_file() or path.stat().st_size > 8192:
+        raise ValueError('SUMMARY_MISSING')
+    summary = json.loads(path.read_text(encoding='utf-8'))
+    if not isinstance(summary, dict) or 'status' not in summary:
+        raise ValueError('SUMMARY_INVALID')
+    return summary
+
+
+def public_summary(summary):
+    """허용한 필드와 값만 옮긴다."""
+    public = {}
+    for name in COUNT_FIELDS:
+        if name in summary:
+            if type(summary[name]) is not int or not 0 <= summary[name] <= 2000:
+                raise ValueError('SUMMARY_INVALID')
+            public[name] = summary[name]
+    for name in FLAG_FIELDS:
+        if name in summary:
+            if type(summary[name]) is not bool:
+                raise ValueError('SUMMARY_INVALID')
+            public[name] = summary[name]
+    for name, allowed in CODE_FIELDS.items():
+        if name in summary:
+            if not isinstance(summary[name], str) or summary[name] not in allowed:
+                raise ValueError('SUMMARY_INVALID')
+            public[name] = summary[name]
+    return public
+
+
+def succeeded(public):
+    # 이미 시도한 주는 그때 SMTP가 수락한 경우만 정상이다.
+    if public['status'] == 'already_attempted':
+        return public.get('previous_status') == 'smtp_accepted'
+    return public['status'] in SUCCESS_STATUSES
+
 
 def main():
     parser = argparse.ArgumentParser(description='공개 로그에는 상태와 개수만 남긴다.')
@@ -39,87 +127,24 @@ def main():
     parser.add_argument('--send', action='store_true')
     args = parser.parse_args()
     source = args.source.resolve()
-    expected = os.environ.get('SOURCE_SHA', '')
-    if re.fullmatch(r'[a-fA-F0-9]{40}', expected) is None:
-        raise ValueError('SOURCE_VERSION')
-    environment = os.environ.copy()
+    environment = child_environment()
+    verify_source(source, environment)
     if args.recipients_file:
-        addresses = [line.strip() for line in args.recipients_file.read_text(encoding='utf-8-sig').splitlines()
-                     if line.strip() and not line.strip().startswith('#')]
-        if not addresses:
-            raise ValueError('RECIPIENTS_NOT_READY')
-        environment['WEEKLY_MENU_RECIPIENTS'] = ','.join(addresses)
-    # 읽기 토큰은 본체 다운로드에만 필요하다.
-    for name in ('SOURCE_READ_TOKEN', 'GH_TOKEN', 'GITHUB_TOKEN', 'WEEKLY_MENU_LIVE_TEST'):
-        environment.pop(name, None)
-    environment['PYTHONUTF8'] = '1'
-    environment['PYTHONDONTWRITEBYTECODE'] = '1'
-    head = subprocess.run(['git', 'rev-parse', 'HEAD'], cwd=source,
-                          env=environment, capture_output=True, text=True,
-                          encoding='utf-8', errors='replace', timeout=30)
-    if head.returncode or head.stdout.strip().lower() != expected.lower():
-        raise ValueError('SOURCE_VERSION')
+        environment['WEEKLY_MENU_RECIPIENTS'] = read_recipients(args.recipients_file)
+
     output = source / 'artifacts' / 'cloud-run'
     summary_path = output / 'public-summary.json'
     output.mkdir(parents=True, exist_ok=True)
     # 같은 작업 내 재실행에서 이전 결과를 현재 성공으로 오인하지 않는다.
-    if summary_path.exists():
-        summary_path.unlink()
+    summary_path.unlink(missing_ok=True)
     command = [sys.executable, '-m', 'weekly_menu.cloud', '--output', str(output),
                '--summary', str(summary_path)]
     if args.send:
         command.append('--send')
-    result = subprocess.run(command, cwd=source, env=environment,
-                            capture_output=True, text=True, encoding='utf-8',
-                            errors='replace', timeout=600)
-    if not summary_path.is_file() or summary_path.stat().st_size > 8192:
-        raise ValueError('SUMMARY_MISSING')
-    summary = json.loads(summary_path.read_text(encoding='utf-8'))
-    if (not isinstance(summary, dict) or not isinstance(summary.get('status'), str)
-            or summary['status'] not in STATUSES):
-        raise ValueError('SUMMARY_INVALID')
-    public = {'status': summary['status']}
-    for name in ('menu_count', 'nutrient_count', 'recipient_count'):
-        if name in summary:
-            if type(summary[name]) is not int or not 0 <= summary[name] <= 2000:
-                raise ValueError('SUMMARY_INVALID')
-            public[name] = summary[name]
-    for name in ('analysis_reused', 'sending_enabled', 'content_changed'):
-        if name in summary:
-            if type(summary[name]) is not bool:
-                raise ValueError('SUMMARY_INVALID')
-            public[name] = summary[name]
-    if 'error_code' in summary:
-        if not isinstance(summary['error_code'], str) or summary['error_code'] not in ERROR_CODES:
-            raise ValueError('SUMMARY_INVALID')
-        public['error_code'] = summary['error_code']
-    if 'previous_status' in summary:
-        if (not isinstance(summary['previous_status'], str)
-                or summary['previous_status'] not in PREVIOUS_STATUSES):
-            raise ValueError('SUMMARY_INVALID')
-        public['previous_status'] = summary['previous_status']
-    if 'nutrition_error' in summary:
-        if (not isinstance(summary['nutrition_error'], str)
-                or summary['nutrition_error'] not in NUTRITION_ERRORS):
-            raise ValueError('SUMMARY_INVALID')
-        public['nutrition_error'] = summary['nutrition_error']
-    for name in ('collection_error', 'collection_cause', 'collection_stage'):
-        if name in summary:
-            allowed = COLLECTION_STAGES if name == 'collection_stage' else COLLECTION_ERRORS
-            if not isinstance(summary[name], str) or summary[name] not in allowed:
-                raise ValueError('SUMMARY_INVALID')
-            public[name] = summary[name]
-    for name in ('state_error', 'state_stage'):
-        if name in summary:
-            allowed = STATE_STAGES if name == 'state_stage' else STATE_ERRORS
-            if not isinstance(summary[name], str) or summary[name] not in allowed:
-                raise ValueError('SUMMARY_INVALID')
-            public[name] = summary[name]
+    result = run_hidden(command, source, environment, 600)
+    public = public_summary(read_summary(summary_path))
     print(json.dumps(public, ensure_ascii=False, sort_keys=True))
-    failed = summary['status'] in {'failed', 'smtp_rejected', 'uncertain', 'failed_before_data'}
-    if summary['status'] == 'already_attempted':
-        failed = summary.get('previous_status') != 'smtp_accepted'
-    return 1 if result.returncode or failed else 0
+    return 0 if result.returncode == 0 and succeeded(public) else 1
 
 
 if __name__ == '__main__':
