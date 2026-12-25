@@ -1,58 +1,102 @@
 # 주간 식단 공개 실행 설정
 
-집 PC가 꺼져 있어도 GitHub 표준 Ubuntu 서버가 비공개 본체를 가져와 주간 식단을 수집·정리·메일로 전달한다. 이 공개 저장소에는 실행 설정만 둔다. 본체·SQL·인증·메일·발송 기록은 공개하지 않는다.
+GitHub Actions가 매일 네이버 블로그 `cbob0803`의 주간 식단 글을 확인하고, 새 주 식단이 올라오면 메뉴별 영양 추정을 붙여 메일로 한 번 보낸다. 집 PC가 꺼져 있어도 돌아간다.
 
-## 현재 운영
+이 공개 저장소에는 실행 설정만 둔다. 수집·분석·발송 코드는 비공개 저장소 `jeon6192/naver-blog-bot`(아래에서 본체)에 있고, 수신자 주소·인증값·메일·발송 기록은 여기에 올리지 않는다.
 
-- 본체는 비공개 `jeon6192/naver-blog-bot`의 `82d9d1ce725d4fa5ad368612d5ef261d8423c9b4`를 사용한다.
-- 실제 블로그 `cbob0803`의 주간 글만 처리하며 메뉴별 가상 1회분 영양을 Free Gemini로 추정한다.
-- 기존 운영 수신자 4명의 주소는 비공개 본체의 `weekly_menu/recipients.txt`에 보관한다. 매번 최신 목록만 읽으며 공개 로그에는 개수만 표시한다.
-- 한국 시각 매일 16:17과 월요일 11:17에 확인하고, 같은 주 운영 메일은 1회만 보낸다.
-- [마지막 본인 확인](https://github.com/jeon6192/naver-weekly-menu-runner/actions/runs/37177491392)은 2026-10-04 13:37 KST에 성공했다. 수신자 1명·메뉴 34개·영양값 136개이며 사용자가 실제 수신을 확인한다.
-- [10월 12~16일 운영 발송](https://github.com/jeon6192/naver-weekly-menu-runner/actions/runs/37920789680)은 2026-10-09 19:58 KST에 기존 운영 수신자 4명·메뉴 62개·영양값 248개로 `smtp_accepted`에 성공했다. 실제 받은메일 도착은 별도 확인한다.
+## 실행 흐름
 
-- [운영 4명 준비 실행](https://github.com/jeon6192/naver-weekly-menu-runner/actions/runs/37177794660)은 13:43 KST에 `prepared`로 성공했다. 수신자 4명·메뉴 34개·영양값 136개·발송 OFF를 확인했고 추가 메일은 보내지 않았다.
+1. 한국 시각 매일 16:17과 월요일 11:17에 `주간 식단 처리`가 시작된다. GitHub 상황에 따라 늦게 시작할 수 있다.
+2. 변수 `SOURCE_SHA`가 가리키는 본체 커밋과, 본체 `main`의 최신 수신자 목록을 받는다.
+3. 본체가 식단을 수집하고 무료 Gemini로 메뉴별 가상 1회분 영양을 추정한 뒤 메일을 보낸다. 같은 주 식단은 한 번만 보낸다.
+4. 공개 로그에는 상태·개수·참/거짓·오류 코드만 한 줄로 남긴다. 본체의 원래 출력은 숨긴다.
 
-## 예약 근거
+지금 쓰는 본체 버전은 `SOURCE_SHA` 변수나 최근 실행의 `본체와 실행 환경 준비` 로그에서 확인한다. 지난 발송과 변경 이력은 본체의 `HANDOFF.md`에 있다.
 
-[공개 RSS](https://rss.blog.naver.com/cbob0803.xml)에서 일일 10개를 제외한 주간 4개를 실제 원문 표까지 확인했다. 게시 KST는 2026-09-14 월 10:53, 09-17 목 15:10, 09-22 화 15:09, 10-02 금 14:43이다. 요일은 불규칙하므로 주말도 포함해 매일 16:17에 확인한다. 월요일 10:53 당일 게시 사례에 대응해 월요일 11:17을 추가한다. 주 21회에서 8회로 약 62% 줄였으며 실제 메일은 같은 주 식단당 1회다. 16:17 이후 게시하면 다음 날까지 대기할 수 있다. 관측은 4개뿐이라 고정 패턴으로 확정하지 않는다. UTC 예약은 매일 `17 7 * * *`와 월요일 `17 2 * * 1`이며 GitHub 상황에 따라 지연될 수 있다.
+## 파일
+
+| 위치 | 역할 |
+| --- | --- |
+| `.github/workflows/operate.yml` | `주간 식단 처리`: 예약·수동 운영 실행 |
+| `.github/workflows/validate.yml` | `주간 식단 검증`: 메일·AI 호출 없이 본체 테스트와 공개 샘플 확인(수동) |
+| `.github/workflows/keepalive.yml` | `예약 유지`: 예약이 자동으로 꺼지지 않게 매월 갱신 |
+| `.github/actions/prepare-source/` | 운영과 검증이 함께 쓰는 본체·Python·Chromium 준비 단계 |
+| `run.py` | 본체를 실행하고 허용한 결과만 공개 로그에 출력 |
+| `validate.py` | 본체 테스트와 공개 샘플을 확인하고 집계만 출력 |
+| `AGENTS.md` | AI 작업 규칙의 정본. 도구별 연결 방법은 [.agents/README.md](.agents/README.md)에 있다 |
+
+이 파일들의 원본은 본체의 `weekly_menu/launcher/`다. 한쪽을 고치면 다른 쪽도 똑같이 맞춘다.
+
+## 설정
+
+저장소 Settings → Secrets and variables → Actions에 둔다.
+
+| 종류 | 이름 | 용도 |
+| --- | --- | --- |
+| Secret | `SOURCE_READ_TOKEN` | 본체 저장소 하나의 Contents 읽기 전용 토큰 |
+| Secret | `GEMINI_API_KEY` | 무료 프로젝트로 확인한 키 |
+| Secret | `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` | 비공개 발송 기록 서버 |
+| Secret | `SMTP_PASSWORD` | NAVER WORKS 외부 앱 비밀번호 |
+| Secret | `SMTP_USER`, `SMTP_SENDER` | 로그인·발신 주소를 따로 지정할 때만 |
+| Variable | `SOURCE_REPOSITORY` | 본체 저장소. `jeon6192/naver-blog-bot`만 허용한다 |
+| Variable | `SOURCE_SHA` | 검토를 마친 본체 커밋 40자리 |
+| Variable | `GEMINI_FREE_TIER_CONFIRMED` | 무료 프로젝트 키임을 확인했으면 `true` |
+| Variable | `WEEKLY_MENU_HISTORY_RECONCILED` | 기존 발송 기록과 대조를 마쳤으면 `true` |
+| Variable | `ENABLE_DELIVERY` | 발송을 켜면 `true`, 멈추면 `false` |
 
 ## 수신자 추가·삭제
 
-[비공개 수신자 목록](https://github.com/jeon6192/naver-blog-bot/blob/main/weekly_menu/recipients.txt)을 연다. 연필(Edit this file) → 한 줄에 주소 하나를 추가하거나 해당 줄 삭제 → Commit changes로 `main`에 저장한다. 빈 줄과 `#` 설명 줄은 무시한다. 주소 목록은 공개 저장소에 복사하지 않는다.
+1. [비공개 수신자 목록](https://github.com/jeon6192/naver-blog-bot/blob/main/weekly_menu/recipients.txt)을 열고 연필(Edit this file)을 누른다.
+2. 한 줄에 주소 하나씩 추가하거나 지운다. 빈 줄과 `#`으로 시작하는 줄은 무시한다.
+3. Commit changes로 `main`에 저장한다.
 
-프로그램 배포·`SOURCE_SHA` 변경·Secret 재등록 없이 다음 예약에서 최신 목록을 읽는다. 이미 그 주 메일을 보냈으면 추가한 수신자는 다음 새 주간 식단부터 받는다. 같은 주를 새 목록으로 재발송하지 않는다. 목록이 비었거나 형식이 잘못되면 발송을 중단하며 기존 Secret으로 되돌려 보내지 않는다.
+다음 예약부터 새 목록을 쓴다. 배포나 `SOURCE_SHA`·Secret 변경은 필요 없다. 그 주 메일이 이미 나갔으면 추가한 사람은 다음 주 식단부터 받는다. 목록이 비었거나 형식이 틀리면 발송하지 않고 실패로 끝난다.
 
-## 필요한 설정
+## 수동 실행
 
-| 위치 | 이름 | 용도 |
+Actions → 주간 식단 처리 → Run workflow를 누른다. 기본값은 발송하지 않는 준비 실행이다. `운영 수신자에게 발송`을 체크하면 실제 수신자 전원에게 메일이 나가고, 보낸 메일은 취소할 수 없다.
+
+## 결과 읽기
+
+`주간 식단 처리` 단계 로그의 `status`를 본다.
+
+| `status` | 뜻 | 실행 결과 |
 | --- | --- | --- |
-| Secrets | `SOURCE_READ_TOKEN` | 비공개 본체 하나의 Contents 읽기 전용 |
-| Secrets | `GEMINI_API_KEY` | 확인된 무료 프로젝트 키 |
-| Secrets | `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` | 비공개 발송 기록 서버 설정 |
-| Secrets | `SMTP_PASSWORD` | NAVER WORKS 외부 앱 비밀번호 |
-| Secrets | `SMTP_USER`, `SMTP_SENDER` | 필요할 때 로그인·발신 주소 지정 |
-| Variables | `SOURCE_REPOSITORY`, `SOURCE_SHA` | 본체 저장소와 검토된 40자리 버전 |
-| Variables | `GEMINI_FREE_TIER_CONFIRMED` | 해당 키의 무료 프로젝트 확인 후 `true` |
-| Variables | `WEEKLY_MENU_HISTORY_RECONCILED` | 기존 발송 이력 보존·대조 후 `true` |
-| Variables | `ENABLE_DELIVERY` | 운영 전달 활성화 `true`, 중단 `false` |
+| `prepared` | 발송 없이 준비만 마쳤다 | 성공 |
+| `smtp_accepted` | 메일 서버가 받았다. 받은메일함 도착은 수신자가 확인한다 | 성공 |
+| `waiting_for_menu` | 이번 주나 다음 주 식단 글이 아직 없다 | 성공 |
+| `already_attempted` | 같은 주를 이미 시도해서 보내지 않았다 | 이전 시도(`previous_status`)가 `smtp_accepted`면 성공, 아니면 실패 |
+| `failed_before_data`, `smtp_rejected`, `uncertain` | 발송이 실패했거나 결과를 확신할 수 없다. 자동으로 다시 보내지 않는다 | 실패 |
+| `failed` | 처리 도중 멈췄다. `error_code`를 본다 | 실패 |
 
-## 수동 실행과 결과
+`error_code`별로 함께 나오는 항목은 이렇다.
 
-두 저장소의 기본 브랜치는 `main`이다. GitHub Actions → 주간 식단 처리 → Run workflow의 기본 실행은 발송하지 않는다. 운영 발송을 체크하면 지정된 운영 목록에 전달한다. 완료된 디자인 실험 옵션은 제거했고 이전 모든 발송 기록은 보존한다.
+| `error_code` | 멈춘 곳 | 자세한 항목 |
+| --- | --- | --- |
+| `COLLECTION` | 블로그 수집·표 읽기 | `collection_error`, `collection_cause`, `collection_stage` |
+| `NUTRITION` | Gemini 영양 추정 | `nutrition_error` |
+| `STATE` | 발송 기록 서버 | `state_error`(예: `NETWORK`, `HTTP_401`), `state_stage`(예: `OBSERVE`, `GET_DELIVERY`) |
+| `RENDER` | 원문 캡처 | 없음 |
+| `CONFIG`, `DEPENDENCIES`, `RUNTIME`, `SUMMARY` | 본체의 설정·설치·실행·결과 저장 | 없음 |
+| `LAUNCHER` | `run.py`. 본체 버전 불일치, 빈 수신자 목록, 제한 시간 초과, 허용하지 않은 결과 값 | 없음 |
 
-`prepared`는 준비만 완료, `smtp_accepted`는 SMTP 수락, `already_attempted`는 같은 주의 시도 기록으로 발송 차단, `waiting_for_menu`는 검증된 현주/차주 식단이 아직 없는 상태다. 실제 받은메일 도착은 수신자가 확인한다. `failed_before_data`, `smtp_rejected`, `uncertain`은 기록을 보존하고 자동 재시도하지 않는다. 일부 수신자 거절도 같은 운영 건을 자동 재발송하지 않는다. `STATE` 실패는 원시 응답 없이 `state_error`(예: `NETWORK`, `HTTP_401`, `READY`)와 `state_stage`(예: `READY`, `OBSERVE`, `GET_DELIVERY`)를 함께 표시한다.
+`state_stage`가 `COMPLETE`이거나 `error_code`가 `SUMMARY`·`LAUNCHER`면 메일이 이미 나간 뒤에 멈췄을 수도 있다. 이때는 받은메일함과 Supabase의 발송 기록을 먼저 확인한다.
 
-## 중단·복구
+본체를 실행하기 전에 멈추면 JSON 대신 `CONFIG_NOT_READY`(본체 설정), `OPERATIONS_NOT_READY`(무료 키 확인), `DELIVERY_NOT_ENABLED`(발송 설정)만 남는다.
 
-`ENABLE_DELIVERY=false`와 workflow 비활성화로 중단한다. 이미 제출한 메일은 취소할 수 없다. 기존 기록을 삭제하거나 라벨·새 DB로 바꿔 재발송하지 않는다. Supabase 상태 표는 비공개로 백업하고 복구 시 전체 시도를 대조하기 전 발송을 켜지 않는다. 무료 프로젝트 휴면과 인증 만료도 기록을 초기화하는 방식으로 복구하지 않는다.
+## 중단과 복구
 
-공개 저장소는 60일간 저장소 활동이 없으면 예약 워크플로가 자동 비활성화(`disabled_inactivity`)된다. 이를 막으려고 `예약 유지` 워크플로가 한국 시각 매월 1일 09:23(수동 실행도 가능)에 커밋 없이 GitHub API로 `operate.yml`과 자기 자신을 다시 활성화해 타이머를 갱신한다. 권한은 `actions: write`만 쓴다. 사람이 끈 상태(`disabled_manually`)는 발송 중단 수단이므로 건드리지 않아, 위 방법으로 중단한 예약이 저절로 다시 켜지지 않는다. 이미 자동 비활성화됐으면 Actions에서 해당 워크플로를 Enable하거나 `예약 유지`를 수동 실행한다.
+- **중단:** `ENABLE_DELIVERY`를 `false`로 바꾸고 `주간 식단 처리` 워크플로를 Disable한다.
+- **본체 되돌리기:** `SOURCE_SHA`를 이전 커밋으로 바꾼다.
+- **발송 기록:** 지우거나, 새 DB·새 라벨로 바꿔 같은 주를 다시 보내지 않는다. Supabase가 휴면이거나 인증이 만료됐을 때도 기록을 초기화하지 않는다.
+- **DB 복구:** 상태 표를 비공개로 백업해 둔다. 복구했으면 마지막 백업 뒤의 시도를 모두 대조하기 전까지 발송을 켜지 않는다.
 
-공개에는 이 디렉터리의 실행 설정·운영 안내·공통 AI 지침과 진입 파일만 복사한다. 프리뷰·EML·원문·SQL·기록 DB·비공개 소스·과거 Git 이력을 artifact나 로그에 올리지 않는다. 필요한 변경에만 수동 검증을 실행하며 운영마다 전체 테스트를 반복하지 않는다.
+공개 저장소는 60일 동안 활동이 없으면 GitHub가 예약을 끈다(`disabled_inactivity`). `예약 유지`가 매월 1일 09:23에 커밋 없이 `operate.yml`과 자기 자신을 다시 활성화해서 이를 막는다. 사람이 끈 워크플로(`disabled_manually`)는 건드리지 않으므로 중단한 예약이 저절로 켜지지 않는다. 이미 자동으로 꺼졌으면 Actions에서 해당 워크플로를 Enable하거나 `예약 유지`를 수동 실행한다.
 
-[GitHub 실행 서버](https://docs.github.com/en/actions/reference/runners/github-hosted-runners) · [예약 이벤트](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule) · [Gemini 무료 요금](https://ai.google.dev/gemini-api/docs/pricing)
+## 예약 시각의 근거
 
-## AI 작업 지침
+2026년 9~10월 [공개 RSS](https://rss.blog.naver.com/cbob0803.xml)의 주간 글 4개는 월 10:53, 목 15:10, 화 15:09, 금 14:43에 올라왔다. 요일이 일정하지 않아 주말까지 매일 16:17에 확인하고, 월요일 오전 게시에 맞춰 월요일 11:17을 더했다. 16:17 뒤에 올라온 글은 다음 날 처리한다. 관측이 4개뿐이라 고정된 패턴으로 보지 않는다.
 
-이 저장소의 공통 정본은 [AGENTS.md](AGENTS.md)다. Codex·Claude Code·Gemini CLI/agy·Kimi Code·Qwen Code의 진입점을 연결했다. [AI 설정 안내](.agents/README.md)에 새 세션과 실제 적재 확인 절차가 있다. 비공개 본체 지침·개인 주소·인증은 공개 지침에 복제하지 않는다.
+예약은 UTC로 적는다: 매일 `17 7 * * *`, 월요일 `17 2 * * 1`.
+
+참고: [GitHub 실행 서버](https://docs.github.com/en/actions/reference/runners/github-hosted-runners) · [예약 이벤트](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule) · [Gemini 요금](https://ai.google.dev/gemini-api/docs/pricing)
