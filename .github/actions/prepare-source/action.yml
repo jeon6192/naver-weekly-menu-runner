@@ -1,0 +1,57 @@
+name: 본체와 실행 환경 준비
+description: 본체 설정을 확인하고 검증한 비공개 본체와 Python·Chromium을 source 폴더 기준으로 준비한다.
+
+inputs:
+  source-repository:
+    description: 비공개 본체 저장소
+    required: true
+  source-sha:
+    description: 검토한 본체의 40자리 커밋
+    required: true
+  source-read-token:
+    description: 본체 Contents 읽기 전용 토큰
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: 본체 설정 확인
+      shell: bash
+      env:
+        SOURCE_REPOSITORY: ${{ inputs.source-repository }}
+        SOURCE_SHA: ${{ inputs.source-sha }}
+        SOURCE_READ_TOKEN: ${{ inputs.source-read-token }}
+      run: |
+        if [[ ! "$SOURCE_SHA" =~ ^[a-fA-F0-9]{40}$ ]] || [ "$SOURCE_REPOSITORY" != 'jeon6192/naver-blog-bot' ] || [ -z "$SOURCE_READ_TOKEN" ]; then
+          echo 'CONFIG_NOT_READY'
+          exit 1
+        fi
+
+    - name: 검증한 비공개 본체 받기
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      with:
+        repository: ${{ inputs.source-repository }}
+        ref: ${{ inputs.source-sha }}
+        token: ${{ inputs.source-read-token }}
+        persist-credentials: false
+        fetch-depth: 1
+        path: source
+        sparse-checkout-cone-mode: false
+        sparse-checkout: |
+          /weekly_menu/
+          /tests/
+          /tools/
+          /examples/weekly-menu-2026-10-05/
+          /requirements-weekly-menu.txt
+
+    - name: Python 준비
+      uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+      with:
+        python-version: '3.13'
+
+    - name: 의존성과 Chromium 준비
+      shell: bash
+      working-directory: source
+      run: |
+        python -m pip install -r requirements-weekly-menu.txt
+        python -m playwright install --with-deps chromium

@@ -28,20 +28,14 @@ jobs:
       PYTHONUTF8: '1'
       PYTHONDONTWRITEBYTECODE: '1'
       SOURCE_SHA: ${{ vars.SOURCE_SHA }}
+      # 예약은 항상 발송 요청이고, 수동 실행은 체크했을 때만 발송 요청이다.
+      SEND_REQUESTED: ${{ github.event_name == 'schedule' || inputs.send }}
+      ENABLE_DELIVERY: ${{ vars.ENABLE_DELIVERY }}
+      GEMINI_FREE_TIER_CONFIRMED: ${{ vars.GEMINI_FREE_TIER_CONFIRMED }}
+      WEEKLY_MENU_HISTORY_RECONCILED: ${{ vars.WEEKLY_MENU_HISTORY_RECONCILED }}
     steps:
-      - name: 실행 범위 준비 확인
-        env:
-          SOURCE_REPOSITORY: ${{ vars.SOURCE_REPOSITORY }}
-          SOURCE_READ_TOKEN: ${{ secrets.SOURCE_READ_TOKEN }}
-          SEND_REQUESTED: ${{ github.event_name == 'schedule' || inputs.send }}
-          ENABLE_DELIVERY: ${{ vars.ENABLE_DELIVERY }}
-          GEMINI_FREE_TIER_CONFIRMED: ${{ vars.GEMINI_FREE_TIER_CONFIRMED }}
-          WEEKLY_MENU_HISTORY_RECONCILED: ${{ vars.WEEKLY_MENU_HISTORY_RECONCILED }}
+      - name: 운영 조건 확인
         run: |
-          if [[ ! "$SOURCE_SHA" =~ ^[a-fA-F0-9]{40}$ ]] || [ "$SOURCE_REPOSITORY" != 'jeon6192/naver-blog-bot' ] || [ -z "$SOURCE_READ_TOKEN" ]; then
-            echo 'CONFIG_NOT_READY'
-            exit 1
-          fi
           if [ "$GEMINI_FREE_TIER_CONFIRMED" != 'true' ]; then
             echo 'OPERATIONS_NOT_READY'
             exit 1
@@ -58,22 +52,12 @@ jobs:
           fetch-depth: 1
           path: launcher
 
-      - name: 검증한 비공개 본체 받기
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: 본체와 실행 환경 준비
+        uses: ./launcher/.github/actions/prepare-source
         with:
-          repository: ${{ vars.SOURCE_REPOSITORY }}
-          ref: ${{ vars.SOURCE_SHA }}
-          token: ${{ secrets.SOURCE_READ_TOKEN }}
-          persist-credentials: false
-          fetch-depth: 1
-          path: source
-          sparse-checkout-cone-mode: false
-          sparse-checkout: |
-            /weekly_menu/
-            /tests/
-            /tools/
-            /examples/weekly-menu-2026-10-05/
-            /requirements-weekly-menu.txt
+          source-repository: ${{ vars.SOURCE_REPOSITORY }}
+          source-sha: ${{ vars.SOURCE_SHA }}
+          source-read-token: ${{ secrets.SOURCE_READ_TOKEN }}
 
       - name: 최신 비공개 수신자 목록 받기
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -87,29 +71,14 @@ jobs:
           sparse-checkout-cone-mode: false
           sparse-checkout: /weekly_menu/recipients.txt
 
-      - name: Python 준비
-        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
-        with:
-          python-version: '3.13'
-
-      - name: 작업 컴퓨터의 의존성과 Chromium 준비
-        working-directory: source
-        run: |
-          python -m pip install -r requirements-weekly-menu.txt
-          python -m playwright install --with-deps chromium
-
       - name: 주간 식단 처리
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
-          SMTP_PASSWORD: ${{ (github.event_name == 'schedule' || inputs.send) && secrets.SMTP_PASSWORD || '' }}
+          SMTP_PASSWORD: ${{ env.SEND_REQUESTED == 'true' && secrets.SMTP_PASSWORD || '' }}
           SMTP_USER: ${{ secrets.SMTP_USER }}
           SMTP_SENDER: ${{ secrets.SMTP_SENDER }}
-          GEMINI_FREE_TIER_CONFIRMED: ${{ vars.GEMINI_FREE_TIER_CONFIRMED }}
-          WEEKLY_MENU_HISTORY_RECONCILED: ${{ vars.WEEKLY_MENU_HISTORY_RECONCILED }}
-          SEND_REQUESTED: ${{ github.event_name == 'schedule' || inputs.send }}
-          ENABLE_DELIVERY: ${{ vars.ENABLE_DELIVERY }}
         run: |
           flags=()
           if [ "$SEND_REQUESTED" = 'true' ] && [ "$ENABLE_DELIVERY" = 'true' ]; then
