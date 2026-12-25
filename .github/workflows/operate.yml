@@ -45,7 +45,7 @@ jobs:
             exit 1
           fi
 
-      - name: 공개 실행 도구 받기
+      - name: 공통 준비 단계 받기
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
@@ -69,9 +69,10 @@ jobs:
           fetch-depth: 1
           path: recipient-config
           sparse-checkout-cone-mode: false
-          sparse-checkout: /weekly_menu/recipients.txt
+          sparse-checkout: /config/recipients.txt
 
       - name: 주간 식단 처리
+        working-directory: source
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
@@ -84,6 +85,7 @@ jobs:
           if [ "$SEND_REQUESTED" = 'true' ] && [ "$ENABLE_DELIVERY" = 'true' ]; then
             flags+=(--send)
           fi
-          python launcher/run.py --source source --recipients-file recipient-config/weekly_menu/recipients.txt "${flags[@]}"
+          # 표준 출력에는 고정된 결과 한 줄만 나온다. 본체가 시작하다 죽을 때의 원시 오류는 공개 로그에 남기지 않는다.
+          python -m weekly_menu.public_run --recipients-file ../recipient-config/config/recipients.txt "${flags[@]}" 2>/dev/null
 
 # 원문·메일·DB·비공개 소스·원시 출력을 공개 artifact로 올리지 않는다.

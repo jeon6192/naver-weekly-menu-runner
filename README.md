@@ -2,7 +2,7 @@
 
 GitHub Actions가 매일 네이버 블로그 `cbob0803`의 주간 식단 글을 확인하고, 새 주 식단이 올라오면 메뉴별 영양 추정을 붙여 메일로 한 번 보낸다. 집 PC가 꺼져 있어도 돌아간다.
 
-이 공개 저장소에는 실행 설정만 둔다. 수집·분석·발송 코드는 비공개 저장소 `jeon6192/naver-blog-bot`(아래에서 본체)에 있고, 수신자 주소·인증값·메일·발송 기록은 여기에 올리지 않는다.
+이 공개 저장소에는 예약과 실행 순서만 둔다. 프로그램은 비공개 저장소 `jeon6192/naver-blog-bot`(아래에서 본체)에 있고, 여기에는 수신자 주소·인증값·메일·발송 기록을 올리지 않는다.
 
 ## 실행 흐름
 
@@ -11,21 +11,19 @@ GitHub Actions가 매일 네이버 블로그 `cbob0803`의 주간 식단 글을 
 3. 본체가 식단을 수집하고 무료 Gemini로 메뉴별 가상 1회분 영양을 추정한 뒤 메일을 보낸다. 같은 주 식단은 한 번만 보낸다.
 4. 공개 로그에는 상태·개수·참/거짓·오류 코드만 한 줄로 남긴다. 본체의 원래 출력은 숨긴다.
 
-지금 쓰는 본체 버전은 `SOURCE_SHA` 변수나 최근 실행의 `본체와 실행 환경 준비` 로그에서 확인한다. 지난 발송과 변경 이력은 본체의 `HANDOFF.md`에 있다.
+지금 쓰는 본체 버전은 `SOURCE_SHA` 변수나 최근 실행의 `본체와 실행 환경 준비` 로그에서 확인한다. 배포 절차는 본체의 `docs/operations.md`, 지난 발송과 변경 이력은 `docs/history.md`에 있다.
 
 ## 파일
 
 | 위치 | 역할 |
 | --- | --- |
 | `.github/workflows/operate.yml` | `주간 식단 처리`: 예약·수동 운영 실행 |
-| `.github/workflows/validate.yml` | `주간 식단 검증`: 메일·AI 호출 없이 본체 테스트와 공개 샘플 확인(수동) |
+| `.github/workflows/validate.yml` | `주간 식단 검증`: 메일·AI·DB 없이 본체 시험과 예시 메일 만들기를 확인(수동). 배포 전 커밋도 `source_sha`에 넣어 확인할 수 있다 |
 | `.github/workflows/keepalive.yml` | `예약 유지`: 예약이 자동으로 꺼지지 않게 매월 갱신 |
 | `.github/actions/prepare-source/` | 운영과 검증이 함께 쓰는 본체·Python·Chromium 준비 단계 |
-| `run.py` | 본체를 실행하고 허용한 결과만 공개 로그에 출력 |
-| `validate.py` | 본체 테스트와 공개 샘플을 확인하고 집계만 출력 |
 | `AGENTS.md` | AI 작업 규칙의 정본. 도구별 연결 방법은 [.agents/README.md](.agents/README.md)에 있다 |
 
-이 파일들의 원본은 본체의 `weekly_menu/launcher/`다. 한쪽을 고치면 다른 쪽도 똑같이 맞춘다.
+실행 코드는 여기에 두지 않는다. 워크플로는 본체의 `weekly_menu.public_run`(운영)과 `tools.public_check`(검증)를 부르고, 공개해도 되는 결과만 거르는 일도 본체가 한다.
 
 ## 설정
 
@@ -46,7 +44,7 @@ GitHub Actions가 매일 네이버 블로그 `cbob0803`의 주간 식단 글을 
 
 ## 수신자 추가·삭제
 
-1. [비공개 수신자 목록](https://github.com/jeon6192/naver-blog-bot/blob/main/weekly_menu/recipients.txt)을 열고 연필(Edit this file)을 누른다.
+1. [비공개 수신자 목록](https://github.com/jeon6192/naver-blog-bot/blob/main/config/recipients.txt)을 열고 연필(Edit this file)을 누른다.
 2. 한 줄에 주소 하나씩 추가하거나 지운다. 빈 줄과 `#`으로 시작하는 줄은 무시한다.
 3. Commit changes로 `main`에 저장한다.
 
@@ -78,16 +76,16 @@ Actions → 주간 식단 처리 → Run workflow를 누른다. 기본값은 발
 | `STATE` | 발송 기록 서버 | `state_error`(예: `NETWORK`, `HTTP_401`), `state_stage`(예: `OBSERVE`, `GET_DELIVERY`) |
 | `RENDER` | 원문 캡처 | 없음 |
 | `CONFIG`, `DEPENDENCIES`, `RUNTIME`, `SUMMARY` | 본체의 설정·설치·실행·결과 저장 | 없음 |
-| `LAUNCHER` | `run.py`. 본체 버전 불일치, 빈 수신자 목록, 제한 시간 초과, 허용하지 않은 결과 값 | 없음 |
+| `LAUNCHER` | 본체의 공개용 진입점. 본체 버전 불일치, 빈 수신자 목록, 제한 시간 초과, 허용하지 않은 결과 값 | 없음 |
 
 `state_stage`가 `COMPLETE`이거나 `error_code`가 `SUMMARY`·`LAUNCHER`면 메일이 이미 나간 뒤에 멈췄을 수도 있다. 이때는 받은메일함과 Supabase의 발송 기록을 먼저 확인한다.
 
-본체를 실행하기 전에 멈추면 JSON 대신 `CONFIG_NOT_READY`(본체 설정), `OPERATIONS_NOT_READY`(무료 키 확인), `DELIVERY_NOT_ENABLED`(발송 설정)만 남는다.
+본체가 시작하다 죽으면 결과 줄 없이 실패로 끝난다. 원시 오류는 공개 로그에 남기지 않으므로 `주간 식단 검증`이나 로컬에서 같은 커밋을 돌려 원인을 찾는다. 본체를 실행하기 전에 멈추면 JSON 대신 `CONFIG_NOT_READY`(본체 설정), `OPERATIONS_NOT_READY`(무료 키 확인), `DELIVERY_NOT_ENABLED`(발송 설정)만 남는다.
 
 ## 중단과 복구
 
 - **중단:** `ENABLE_DELIVERY`를 `false`로 바꾸고 `주간 식단 처리` 워크플로를 Disable한다.
-- **본체 되돌리기:** `SOURCE_SHA`를 이전 커밋으로 바꾼다.
+- **본체 되돌리기:** `SOURCE_SHA`를 이전 커밋으로 바꾼다. 2026년 12월 25일 구조 변경보다 앞선 커밋은 진입점이 달라서 이 저장소도 `8cec009`로 함께 되돌려야 한다.
 - **발송 기록:** 지우거나, 새 DB·새 라벨로 바꿔 같은 주를 다시 보내지 않는다. Supabase가 휴면이거나 인증이 만료됐을 때도 기록을 초기화하지 않는다.
 - **DB 복구:** 상태 표를 비공개로 백업해 둔다. 복구했으면 마지막 백업 뒤의 시도를 모두 대조하기 전까지 발송을 켜지 않는다.
 
